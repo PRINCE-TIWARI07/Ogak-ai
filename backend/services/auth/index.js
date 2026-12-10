@@ -88,8 +88,11 @@ async function startServer() {
   try {
     await connectDB();
 
-    app.listen(PORT, () => {
-      console.log(`Auth Service running on port ${PORT}`);
+    const HOST =
+      process.env.HOST || (isProduction ? "0.0.0.0" : "127.0.0.1");
+
+    app.listen(PORT, HOST, () => {
+      console.log(`Auth Service running on http://${HOST}:${PORT}`);
     });
   } catch (error) {
     console.error("Failed to start Auth Service:", error);

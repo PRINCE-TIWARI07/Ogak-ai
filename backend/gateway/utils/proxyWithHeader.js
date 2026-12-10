@@ -1,6 +1,6 @@
 import proxy from "express-http-proxy";
 
-export const proxyWithHeader = (serviceUrl, pathPrefix = "") => {
+export const proxyWithHeader = (serviceUrl, pathPrefix = "", options = {}) => {
   return proxy(serviceUrl, {
     proxyReqPathResolver: (req) => `${pathPrefix}${req.url}`,
     proxyReqOptDecorator: (proxyReqOpts, srcReq) => {
@@ -18,5 +18,8 @@ export const proxyWithHeader = (serviceUrl, pathPrefix = "") => {
         message: "Upstream service is unavailable",
       });
     },
+    // Callers opt in to streaming (SSE). Without this express-http-proxy
+    // buffers the whole response before writing it to the client.
+    ...options,
   });
 };

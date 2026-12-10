@@ -32,7 +32,7 @@ const conversationItemActive =
 const conversationItemIdle =
   "text-slate-300 border-transparent hover:bg-white/[0.08] hover:text-white";
 
-function Sidebar({ onLogout }) {
+function Sidebar({ onLogout, open = false, onClose }) {
   const [collapsed, setCollapsed] = useState(false);
   const [creating, setCreating] = useState(false);
   const dispatch = useDispatch();
@@ -43,6 +43,10 @@ function Sidebar({ onLogout }) {
   );
    const { userData} = useSelector(
     (state) => state.user);
+
+  const shell = `fixed inset-y-0 left-0 z-50 flex flex-col border-r border-white/[0.08] bg-[#13151c] transition-transform duration-300 md:static md:z-auto md:translate-x-0 ${
+    open ? "translate-x-0" : "-translate-x-full"
+  }`;
 
   useEffect(() => {
     let active = true;
@@ -80,6 +84,7 @@ function Sidebar({ onLogout }) {
       const data = await createConversation();
       dispatch(addConversation(data));
       dispatch(setSelectedConversation(data));
+      onClose?.();
     } catch (error) {
       console.error(
         "Failed to create conversation:",
@@ -92,11 +97,12 @@ function Sidebar({ onLogout }) {
 
   const handleSelectConversation = (conversation) => {
     dispatch(setSelectedConversation(conversation));
+    onClose?.();
   };
 
   if (collapsed) {
     return (
-      <aside className="h-full w-16 shrink-0 border-r border-white/[0.08] bg-[#13151c] flex flex-col items-center py-3 gap-1 transition-all duration-300">
+      <aside className={`${shell} w-16 items-center py-3 gap-1`}>
         <button
           className={iconButton}
           title="Expand sidebar"
@@ -143,9 +149,7 @@ function Sidebar({ onLogout }) {
 
   return (
     <aside
-      className={`h-full shrink-0 border-r border-white/[0.08] bg-[#13151c] flex flex-col transition-all duration-300 ${
-        collapsed ? "w-16" : "w-64"
-      }`}
+      className={`${shell} ${collapsed ? "w-16" : "w-64"}`}
     >
       {/* Header */}
       <div className="flex items-center gap-2 px-3 py-3">

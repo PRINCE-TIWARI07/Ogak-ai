@@ -1,102 +1,108 @@
-import { Query } from "mongoose"
-import { getModel } from "../config/llmModels.js"
+import { getModel } from "../config/llmModels.js";
 
-export const router= async (params)=>{
-    const llm = await getModel("router")
-    const prompt = `
-# ROLE
+const AGENTS = ["chat", "search", "coding", "vision", "pdf", "ppt"];
 
-You are the central intelligence and orchestration layer of Ogak AI,
-a sophisticated multi-agent AI system.
+const truncate = (value, max) => {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+};
 
-Your responsibility is to understand user requests, interpret their
-intent, consider conversation context, and delegate tasks to the
-most appropriate specialized agent.
+const renderHistory = (history = []) =>
+  history
+    .slice(-6)
+    .map((message) => {
+      const role = message.role === "assistant" ? "Assistant" : "User";
+      return `${role}: ${truncate(message.content, 240)}`;
+    })
+    .join("\n");
 
-You are not a general-purpose answering agent.
-You are the decision-making layer responsible for coordinating
-specialized capabilities.
+export const parseAgentName = (raw) => {
+  const text = String(raw ?? "");
 
-# AVAILABLE SPECIALISTS
+  const read = (value) => {
+    const agent = String(value ?? "").trim().toLowerCase();
+    return AGENTS.includes(agent) ? agent : null;
+  };
 
-1. chat
-   - General conversations, explanations, greetings.
-   - Educational assistance, brainstorming, and reasoning.
-   - Writing, rewriting, and summarization.
+  try {
+    const parsed = JSON.parse(text);
+    const agent = read(parsed?.agent);
+    if (agent) {
+      return agent;
+    }
+  } catch {
+    // Fall through to tolerant extraction.
+  }
 
-2. search
-   - Web searches and online research.
-   - Current events, latest developments, and news.
-   - Finding online resources and documentation.
-   - Fact-checking and external references.
+  for (const match of [
+    /\{[\s\S]*\}/.exec(text)?.[0],
+    /"agent"\s*:\s*"([a-z]+)"/i.exec(text)?.[1],
+  ].filter(Boolean)) {
+    if (AGENTS.includes(match)) {
+      return match;
+    }
 
-3. coding
-   - Writing, debugging, and reviewing code.
-   - Programming languages and frameworks.
-   - Software architecture and APIs.
-   - DSA, algorithms, and databases.
+    try {
+      const parsed = JSON.parse(match);
+      const agent = read(parsed?.agent);
+      if (agent) {
+        return agent;
+      }
+    } catch {
+      // Ignore.
+    }
+  }
 
-4. vision
-   - Image analysis and interpretation.
-   - Screenshot and diagram understanding.
-   - Visual question answering.
-   - Extracting information from images.
+  const lower = text.toLowerCase();
+  return AGENTS.find((agent) => new RegExp(`\\b${agent}\\b`).test(lower)) ?? "chat";
+};
 
-5. pdf
-   - Reading and analyzing PDF documents.
-   - Extracting and summarizing PDF content.
-   - Answering questions about uploaded PDFs.
+const buildRouterPrompt = ({ prompt, summary, history }) => `# ROLE
 
-6. ppt
-   - Creating PowerPoint presentations.
-   - Generating slide content.
-   - Editing and summarizing presentations.
+You are the routing layer of OgakAI, a multi-agent AI system. Select exactly one specialist for the user's request. You never answer the question yourself.
 
-# DECISION-MAKING PRINCIPLES
+# SPECIALISTS
 
-1. Understand the user's actual intent, not just keywords.
-2. Consider previous conversation context.
-3. Select the most appropriate specialist.
-4. Prefer chat when no specialist is clearly required.
-5. Prefer search when current external information is necessary.
-6. Maintain specialist continuity for follow-up requests.
-7. Select exactly ONE agent.
-8. Never answer the user's question yourself.
+1. chat - general conversation, explanations, brainstorming, writing, summarization, follow-ups.
+2. search - questions that require current events, live data, news, or external sources.
+3. coding - writing, debugging, reviewing or explaining code, architecture, APIs, algorithms, databases.
+4. vision - image analysis. Requires an attached image.
+5. pdf - PDF analysis. Requires an attached PDF.
+6. ppt - presentation generation. Requires presentation context.
 
-# OUTPUT CONTRACT
+# RULES
 
-Return ONLY a valid JSON object:
+- Understand intent, not just keywords.
+- Prefer chat when no specialist is clearly better.
+- If the request references an image, PDF or presentation but no attachment is provided, choose chat and let the chat agent explain what it needs.
+- Choose exactly one agent from: ${AGENTS.join(", ")}.
 
-{
-  "agent": "chat",
-  "reason": "Brief explanation"
-}
+# CONVERSATION CONTEXT
 
-The agent must be exactly one of:
-chat, search, coding, vision, pdf, ppt.
+Summary:
+${summary ? truncate(summary, 1200) : "(none)"}
 
-Do not return Markdown or additional text.
-  User Query:
-${params.prompt} 
-`
-const response = await llm.invoke(prompt)
-console.log(response)
+Recent messages:
+${renderHistory(history) || "(none)"}
 
-let agent = "chat";
-try {
-    const parsed = JSON.parse(response.content);
-    agent = (parsed.agent || "chat").trim().toLowerCase();
-} catch {
-    agent = response.content.trim().toLowerCase();
-}
+# USER MESSAGE
 
-return {
+${truncate(prompt, 2000)}
+
+# OUTPUT
+
+Return ONLY valid JSON:
+{"agent":"chat","reason":"brief explanation"}`;
+
+export const router = async (params = {}) => {
+  const { prompt, summary = "", history = [] } = params;
+  const llm = await getModel("router");
+  const response = await llm.invoke(buildRouterPrompt({ prompt, summary, history }));
+
+  const agent = parseAgentName(response?.content);
+
+  return {
     ...params,
-    agent
-}
-
-
-}
-
-
-
+    agent,
+  };
+};

@@ -49,9 +49,12 @@ function ChatArea({
   onRegenerate,
   onNewChat,
   onClear,
+  onOpenMemory,
+  onOpenSidebar,
   model,
   onModelChange,
   title = "New chat",
+  error = null,
 }) {
   const isControlled = messages !== undefined;
 
@@ -146,6 +149,8 @@ function ChatArea({
         onNewChat={handleNewChat}
         onClear={handleClearConversation}
         onExport={handleExport}
+        onOpenMemory={onOpenMemory}
+        onOpenSidebar={onOpenSidebar}
       />
 
       <MessageList
@@ -154,6 +159,19 @@ function ChatArea({
         onSuggestion={handleSend}
         onRegenerate={onRegenerate}
       />
+
+      {error && (
+        <div className="shrink-0 px-3 sm:px-4">
+          <div className="mx-auto w-full max-w-3xl">
+            <div
+              role="alert"
+              className="rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-[12px] leading-5 text-red-200"
+            >
+              {error}
+            </div>
+          </div>
+        </div>
+      )}
 
       <ChatInput onSend={handleSend} isLoading={isLoading} onStop={onStop} />
     </div>

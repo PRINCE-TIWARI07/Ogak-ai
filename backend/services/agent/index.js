@@ -3,8 +3,11 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import mongoose from "mongoose";
 
 import connectDb from "./config/db.js";
+import agentRouter from "./routes/agent.routes.js";
+import redis from "../../shared/redis/redis.js";
 
 const app = express();
 const port = process.env.PORT || 8003;
@@ -27,7 +30,7 @@ const isLocalOrigin = (origin) => {
   }
 };
 
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
 
 app.use(
   cors({
@@ -55,6 +58,9 @@ app.get("/", (req, res) => {
   });
 });
 
+// Agent + memory APIs. The gateway injects x-user-id after authentication.
+app.use("/agent", agentRouter);
+
 // JSON 404 + error handlers
 app.use((req, res) => {
   res.status(404).json({
@@ -68,14 +74,18 @@ app.use((error, req, res, next) => {
     return next(error);
   }
 
-  console.error("Agent service error:", error);
+  const status = Number(error.status || error.statusCode) || 500;
 
-  const status = error.status || error.statusCode || 500;
+  if (status >= 500) {
+    console.error("Agent service error:", error);
+  }
 
   return res.status(status).json({
     success: false,
     message:
-      status < 500 && error.message ? error.message : "Internal server error",
+      status < 500 && error.message
+        ? error.message
+        : "Internal server error",
   });
 });
 
@@ -83,9 +93,29 @@ async function startServer() {
   try {
     await connectDb();
 
-    app.listen(port, () => {
-      console.log(`Agent Service running on port ${port}`);
+    const host = process.env.HOST || (isProduction ? "0.0.0.0" : "127.0.0.1");
+
+    const server = app.listen(port, host, () => {
+      console.log(`Agent Service running on http://${host}:${port}`);
     });
+
+    const shutdown = async (signal) => {
+      console.log(`Agent Service shutting down (${signal})`);
+
+      server.close(async () => {
+        try {
+          await mongoose.disconnect();
+          await redis.quit();
+        } catch (error) {
+          console.error("Shutdown cleanup failed:", error.message);
+        }
+
+        process.exit(0);
+      });
+    };
+
+    process.once("SIGINT", () => shutdown("SIGINT"));
+    process.once("SIGTERM", () => shutdown("SIGTERM"));
   } catch (error) {
     console.error("Failed to start Agent Service:", error);
     process.exit(1);

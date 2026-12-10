@@ -1,21 +1,22 @@
-
 import { getModel } from "../config/llmModels.js";
+import { buildAgentMessages } from "../prompt/buildMessages.js";
+import { contentToText } from "./utils.js";
 
-export const chatAgent = async (params) => {
-    const llm = await getModel("chat");
+// Kept for the LangGraph path and non-streaming callers.
+export const chatAgent = async (params = {}) => {
+  const llm = await getModel("chat");
+  const response = await llm.invoke(
+    buildAgentMessages({
+      agent: "chat",
+      prompt: params.prompt,
+      summary: params.summary,
+      memories: params.memories,
+      history: params.history,
+    })
+  );
 
-    const systemprompt = "You are OgakAI, an intelligent AI assistant.";
-
-    const response = await llm.invoke([
-        {
-            role: "system",
-            content: systemprompt
-        },
-        ...(params.messages ?? [{ role: "user", content: params.prompt }])
-    ]);
-
-    return {
-        ...params,
-        aiResponse: response.content
-    };
+  return {
+    ...params,
+    aiResponse: contentToText(response?.content),
+  };
 };

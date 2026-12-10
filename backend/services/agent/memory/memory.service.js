@@ -5,7 +5,7 @@ import {
 import { withRedisFallback } from "../../../shared/memory/safeRedis.js";
 import {
   notFound,
-  unauthorized,
+  badRequest,
 } from "./errors.js";
 import {
   clampImportance,
@@ -95,8 +95,70 @@ export const scoreMemory = (memory, queryTokens, now = new Date()) => {
   );
 };
 
+export const memoryRelevance = (memory, queryTokens, now = new Date()) => {
+  const memoryTokens = new Set(
+    tokenize(`${memory.key} ${memory.type} ${memory.value}`)
+  );
+
+  const overlap = queryTokens.reduce(
+    (total, token) => total + (memoryTokens.has(token) ? 1 : 0),
+    0
+  );
+
+  return {
+    overlap,
+    score: scoreMemory(memory, queryTokens, now),
+  };
+};
+
 const deriveKey = (type, value) =>
   normalizeKey(`${type}_${value.slice(0, 48)}`, type);
+
+const valueTokenSet = (value) => new Set(tokenize(value));
+
+/**
+ * Detect memories that say the same thing in different words, e.g.
+ * "OgakAI built with React and Node.js" vs
+ * "AI platform named OgakAI built with React and Node.js".
+ */
+export const isNearDuplicate = (left, right) => {
+  const a = valueTokenSet(left);
+  const b = valueTokenSet(right);
+
+  if (!a.size || !b.size) {
+    return false;
+  }
+
+  let shared = 0;
+
+  for (const token of a) {
+    if (b.has(token)) {
+      shared += 1;
+    }
+  }
+
+  if (shared === 0) {
+    return false;
+  }
+
+  const jaccard = shared / (a.size + b.size - shared);
+
+  if (jaccard >= 0.6) {
+    return true;
+  }
+
+  // One value is essentially contained in the other.
+  const [smaller, larger] = a.size <= b.size ? [a, b] : [b, a];
+  let contained = 0;
+
+  for (const token of smaller) {
+    if (larger.has(token)) {
+      contained += 1;
+    }
+  }
+
+  return smaller.size >= 3 && contained / smaller.size >= 0.85;
+};
 
 const toCacheMemory = (memory) => ({
   ...toSafeMemory(memory),
@@ -250,9 +312,9 @@ export function createMemoryService({
       memories = memories
         .map((memory) => ({
           memory,
-          score: scoreMemory(memory, tokens, currentTime),
+          ...memoryRelevance(memory, tokens, currentTime),
         }))
-        .filter(({ score }) => score > 0)
+        .filter(({ overlap }) => overlap > 0)
         .sort((a, b) => b.score - a.score)
         .map(({ memory }) => memory);
     }
@@ -264,9 +326,8 @@ export function createMemoryService({
     const userId = requireUserId(userIdInput);
     const id = requireObjectId(idInput, "memory id");
 
-    let query = MemoryModel.findOne({ _id: id, userId });
-
-    const memory = query.lean ? await query.lean() : await query;
+    const query = MemoryModel.findOne({ _id: id, userId });
+    const memory = query?.lean ? await query.lean() : await query;
 
     if (!memory) {
       throw notFound("Memory not found");
@@ -280,7 +341,7 @@ export function createMemoryService({
     const value = normalizeValue(data.value);
 
     if (isSensitiveText(value)) {
-      throw unauthorized("Sensitive credentials cannot be stored as memories");
+      throw badRequest("Sensitive credentials cannot be stored as memories");
     }
 
     const key = normalizeKey(
@@ -362,7 +423,7 @@ export function createMemoryService({
       update.value = normalizeValue(data.value);
 
       if (isSensitiveText(update.value)) {
-        throw unauthorized("Sensitive credentials cannot be stored as memories");
+        throw badRequest("Sensitive credentials cannot be stored as memories");
       }
     }
 
@@ -379,7 +440,7 @@ export function createMemoryService({
     }
 
     if (!Object.keys(update).length) {
-      throw new Error("No memory fields provided for update");
+      throw badRequest("No memory fields provided for update");
     }
 
     update.expiresAt = expiresAtFromNow();
@@ -438,8 +499,14 @@ export function createMemoryService({
       .filter((memory) => !isExpired(memory, currentTime))
       .map((memory) => ({
         memory,
-        score: scoreMemory(memory, tokens, currentTime),
+        ...memoryRelevance(memory, tokens, currentTime),
       }))
+      // Keep lexical matches, plus highly important durable preferences that
+      // are useful even when the query uses different wording.
+      .filter(
+        ({ overlap, memory }) =>
+          overlap > 0 || Number(memory.importance || 0) >= 4
+      )
       .sort((a, b) => b.score - a.score)
       .slice(0, clampLimit(limit, DEFAULT_RELEVANT_LIMIT, 20))
       .map(({ memory }) => memory);
@@ -486,6 +553,32 @@ export function createMemoryService({
 
     if (!batches.size) {
       return [];
+    }
+
+    // Reuse the key of an existing memory that already says the same thing so
+    // repeated extractions update a single record instead of piling up
+    // near-duplicates.
+    let existing = [];
+
+    try {
+      existing = await loadMemories(userId);
+    } catch (error) {
+      logger.error?.(`Memory dedupe lookup failed: ${error.message}`);
+    }
+
+    if (existing.length) {
+      for (const payload of batches.values()) {
+        const duplicate = existing.find(
+          (memory) =>
+            memory.type === payload.type &&
+            memory.key !== payload.key &&
+            isNearDuplicate(memory.value, payload.value)
+        );
+
+        if (duplicate?.key) {
+          payload.key = duplicate.key;
+        }
+      }
     }
 
     const saved = [];

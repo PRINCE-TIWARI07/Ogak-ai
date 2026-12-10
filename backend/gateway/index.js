@@ -59,7 +59,7 @@ app.use(
 
 // 2. Global middlewares
 app.use(cookieParser());
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
 
 // 3. Public Auth routes
 app.use(
@@ -84,11 +84,12 @@ app.use(
   proxyWithHeader(process.env.CHAT_SERVICE, "/chat")
 )
 
-// Agent Service
+// Agent Service — stream responses so SSE tokens reach the browser as they
+// are generated instead of being buffered by the proxy.
 app.use(
-    "/agent",
-    protect,
-    proxyWithHeader(process.env.AGENT_SERVICE, "/agent")
+  "/agent",
+  protect,
+  proxyWithHeader(process.env.AGENT_SERVICE, "/agent", { stream: true })
 );
 
 // 4. Protected current user route
@@ -126,6 +127,9 @@ app.use((error, req, res, next) => {
 });
 
 // 7. Start server
-app.listen(port, () => {
-  console.log(`Gateway started at port ${port}`);
+const HOST =
+  process.env.HOST || (isProduction ? "0.0.0.0" : "127.0.0.1");
+
+app.listen(port, HOST, () => {
+  console.log(`Gateway started at http://${HOST}:${port}`);
 });

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
+  Database,
   Download,
+  Menu,
   MoreHorizontal,
   Plus,
   Share,
@@ -53,6 +55,8 @@ function Nav({
   onNewChat,
   onClear,
   onExport,
+  onOpenMemory,
+  onOpenSidebar,
 }) {
   const [modelOpen, setModelOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -116,6 +120,16 @@ function Nav({
 
   return (
     <header className="relative z-20 flex h-14 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-[#0d0f14] px-3 sm:px-4">
+      {/* Mobile sidebar toggle */}
+      <button
+        type="button"
+        onClick={onOpenSidebar}
+        aria-label="Open sidebar"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.06] hover:text-white md:hidden"
+      >
+        <Menu size={18} />
+      </button>
+
       {/* Brand */}
       <button
         type="button"
@@ -239,6 +253,13 @@ function Nav({
                 onClick={() => handleAction(onNewChat)}
               >
                 New chat
+              </MenuItem>
+
+              <MenuItem
+                icon={Database}
+                onClick={() => handleAction(onOpenMemory)}
+              >
+                Memory
               </MenuItem>
 
               <MenuItem

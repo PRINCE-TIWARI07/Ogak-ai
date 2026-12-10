@@ -373,17 +373,49 @@ function MessageList({
   onSuggestion,
   onRegenerate,
 }) {
+  const scrollRef = useRef(null);
   const bottomRef = useRef(null);
+  const pinnedRef = useRef(true);
+  const previousCountRef = useRef(0);
+
   const lastMessage = messages[messages.length - 1];
   const isEmpty = messages.length === 0 && !isLoading;
+  const isInitialLoad = isLoading && messages.length === 0;
+
+  const handleScroll = () => {
+    const element = scrollRef.current;
+
+    if (!element) {
+      return;
+    }
+
+    pinnedRef.current =
+      element.scrollHeight - element.scrollTop - element.clientHeight < 140;
+  };
 
   useEffect(() => {
     if (!messages.length && !isLoading) {
       return;
     }
 
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, lastMessage?.content, isLoading]);
+    const countChanged = messages.length !== previousCountRef.current;
+    previousCountRef.current = messages.length;
+
+    // Always follow a newly sent user message, even if the reader had
+    // scrolled up. Streamed assistant tokens only follow when pinned.
+    if (countChanged && lastMessage?.role === "user") {
+      pinnedRef.current = true;
+    }
+
+    if (!pinnedRef.current) {
+      return;
+    }
+
+    bottomRef.current?.scrollIntoView({
+      behavior: countChanged ? "smooth" : "auto",
+      block: "end",
+    });
+  }, [messages.length, lastMessage?.content, lastMessage?.role, isLoading]);
 
   if (isEmpty) {
     return (
@@ -395,8 +427,23 @@ function MessageList({
     );
   }
 
+  if (isInitialLoad) {
+    return (
+      <div className="flex flex-1 min-h-0 items-center justify-center">
+        <div className="flex items-center gap-2 text-[12px] text-slate-500">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-600 border-t-indigo-400" />
+          Loading conversation…
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="ogak-scrollbar flex-1 min-h-0 overflow-y-auto">
+    <div
+      ref={scrollRef}
+      onScroll={handleScroll}
+      className="ogak-scrollbar flex-1 min-h-0 overflow-y-auto"
+    >
       <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
         {messages.map((message) => (
           <MessageItem
