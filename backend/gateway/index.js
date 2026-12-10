@@ -1,0 +1,131 @@
+import "dotenv/config";
+
+import express from "express";
+import proxy from "express-http-proxy";
+import cors from "cors";
+import cookieParser from "cookie-parser";
+
+import protect from "./middleware/auth.middleware.js";
+import { getCurrentUser } from "./controllers/user.controller.js";
+import { proxyWithHeader } from "./utils/proxyWithHeader.js";
+
+const port = process.env.PORT || 8000;
+const app = express();
+
+const isProduction = process.env.NODE_ENV === "production";
+
+const normalizeOrigin = (origin) => origin.trim().replace(/\/+$/, "");
+
+const allowedOrigins = (
+  process.env.FRONTEND_URL || "http://localhost:5173"
+)
+  .split(",")
+  .map(normalizeOrigin)
+  .filter(Boolean);
+
+// In development Vite may fall back to another port (5174, 5175, ...) or be
+// opened through 127.0.0.1. Treat every local origin as allowed so a port
+// change never turns into a generic "500 Internal Server Error".
+const isLocalOrigin = (origin) => {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+  } catch {
+    return false;
+  }
+};
+
+// 1. CORS configuration
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Requests without an Origin header (curl, server-to-server) are fine.
+      if (!origin) {
+        return callback(null, true);
+      }
+
+      const normalizedOrigin = normalizeOrigin(origin);
+      const isAllowed =
+        allowedOrigins.includes(normalizedOrigin) ||
+        (!isProduction && isLocalOrigin(normalizedOrigin));
+
+      // Never throw here: the cors middleware error becomes an HTML 500.
+      // Returning false simply omits the CORS headers.
+      return callback(null, isAllowed);
+    },
+    credentials: true,
+  })
+);
+
+// 2. Global middlewares
+app.use(cookieParser());
+app.use(express.json());
+
+// 3. Public Auth routes
+app.use(
+  "/auth",
+  proxy(process.env.AUTH_SERVICE, {
+    proxyReqPathResolver: (req) => `/auth${req.url}`,
+    proxyErrorHandler: (error, res) => {
+      console.error("Auth proxy error:", error.message);
+
+      return res.status(502).json({
+        success: false,
+        message: "Auth service is unavailable",
+      });
+    },
+  })
+);
+
+//* Chat Auth Services 
+app.use(
+  "/chat",
+  protect,
+  proxyWithHeader(process.env.CHAT_SERVICE, "/chat")
+)
+
+// Agent Service
+app.use(
+    "/agent",
+    protect,
+    proxyWithHeader(process.env.AGENT_SERVICE, "/agent")
+);
+
+// 4. Protected current user route
+app.get("/me", protect, getCurrentUser);
+
+// 5. Home route
+app.get("/", (req, res) => {
+  res.json({
+    message: "Hello from gateway",
+  });
+});
+
+// 6. JSON 404 + error handlers (keeps every API error as JSON, never HTML)
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route ${req.method} ${req.originalUrl} not found`,
+  });
+});
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) {
+    return next(error);
+  }
+
+  console.error("Gateway error:", error);
+
+  const status = error.status || error.statusCode || 500;
+
+  return res.status(status).json({
+    success: false,
+    message:
+      status < 500 && error.message ? error.message : "Internal server error",
+  });
+});
+
+// 7. Start server
+app.listen(port, () => {
+  console.log(`Gateway started at port ${port}`);
+});
