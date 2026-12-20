@@ -221,13 +221,16 @@ Steps:
 1. Push the repo to GitHub and import it at
    [vercel.com/new](https://vercel.com/new) with the repository root as the
    project root. Vercel reads `vercel.json` and detects the five services.
-2. Add the following environment variables to the Vercel project (Production
+2. Connect a Redis store from the Vercel Marketplace, e.g. **Upstash for
+   Redis** (free tier). It injects `REDIS_URL` into Production, Preview and
+   Development automatically.
+3. Add the following environment variables to the Vercel project (Production
    and Preview as needed):
 
    | Variable | Used by | Notes |
    |---|---|---|
    | `NODE_ENV` | all | `production` (sets `Secure; SameSite=None` cookies) |
-   | `REDIS_URL` | gateway, auth, chat, agent | Managed Redis with TLS (`rediss://...`, e.g. Upstash) |
+   | `REDIS_URL` | gateway, auth, chat, agent | Injected by the Upstash integration (`rediss://...`) |
    | `FRONTEND_URL` | gateway | Your Vercel URL, e.g. `https://<project>.vercel.app` |
    | `AUTH_MONGODB_URL` | auth | Auth database URI (`MONGODB_URL` works as fallback) |
    | `CHAT_MONGODB_URL` | chat | Chat database URI (`MONGODB_URL` works as fallback) |
@@ -239,11 +242,11 @@ Steps:
 
    Do not set `AUTH_SERVICE`, `CHAT_SERVICE`, `AGENT_SERVICE` or `CHAT_SERVICE`
    for Vercel — the service bindings provide the private `*_URL` values.
-3. In Supabase, add `https://<project>.vercel.app` (and any custom domain) to
+4. In Supabase, add `https://<project>.vercel.app` (and any custom domain) to
    **Authentication → URL Configuration → Redirect URLs**.
-4. In MongoDB Atlas, allow connections from Vercel (e.g. `0.0.0.0/0` for a
+5. In MongoDB Atlas, allow connections from Vercel (e.g. `0.0.0.0/0` for a
    quick start, or restrict to your deployment egress).
-5. Deploy. Agent routes run as Vercel Functions with a 300s max duration, and
+6. Deploy. Agent routes run as Vercel Functions with a 300s max duration, and
    post-response summary/memory work is kept alive with `waitUntil`.
 
 Local verification without a Vercel login:
