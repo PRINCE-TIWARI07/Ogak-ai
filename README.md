@@ -1,0 +1,248 @@
+# OgakAI
+
+A full-stack, ChatGPT-style AI assistant with Google sign-in, streaming multi-agent answers, persistent conversations and long-term user memory.
+
+- **Frontend:** React 19 + Vite + Redux Toolkit + Tailwind CSS
+- **Backend:** Node.js/Express microservices behind an API gateway
+- **Data:** MongoDB Atlas (per service) + Redis (sessions, histories, caches)
+- **Auth:** Supabase Auth (Google OAuth) with Redis-backed HTTP-only sessions
+- **AI:** LangChain + Groq (chat/coding/search), Google Gemini (vision), optional Tavily web search
+
+---
+
+## Architecture
+
+```
+Browser (React, :5173)
+        │
+        ▼
+Gateway (:8000) ── auth check (Redis session cookie)
+        │
+        ├── /auth   → Auth service  (:8001) → Supabase + MongoDB
+        ├── /chat   → Chat service  (:8002) → MongoDB
+        ├── /agent  → Agent service (:8003) → LLMs + MongoDB
+        └── /me     → current user
+                          │
+                     Redis (:6379)
+```
+
+| Service | Port | Responsibility |
+|---|---|---|
+| Frontend | 5173 | UI, auth flow, streaming client |
+| Gateway | 8000 | CORS, cookies, auth middleware, proxying, SSE passthrough |
+| Auth | 8001 | Supabase token verification, user upsert, Redis sessions |
+| Chat | 8002 | Conversations and messages, ownership enforcement |
+| Agent | 8003 | Routing, LLM generation, streaming, memory |
+
+---
+
+## Features
+
+- Google OAuth login with HTTP-only session cookies
+- Streaming (SSE) assistant responses with stop/regenerate support
+- Conversation sidebar with persistence and auto-generated titles
+- Multi-agent routing: `chat`, `coding`, `search` (vision/pdf/ppt reserved)
+- Long-term memory: rolling summaries, per-conversation history, durable user facts
+- Markdown rendering with GFM tables and syntax-highlighted code blocks
+- Memory management panel (create, edit, delete, clear)
+- Rate limiting and graceful Redis degradation
+
+---
+
+## Repository layout
+
+```
+.
+├── backend/
+│   ├── docker-compose.yml        # Redis
+│   ├── shared/                   # shared Redis client, key builders, helpers
+│   ├── gateway/                  # API gateway (port 8000)
+│   └── services/
+│       ├── auth/                 # auth service (port 8001)
+│       ├── chat/                 # chat service (port 8002)
+│       └── agent/                # agent service (port 8003)
+└── frontend/                     # React SPA (port 5173)
+```
+
+---
+
+## Getting started
+
+### Prerequisites
+
+- Node.js 20+
+- Docker (for Redis) or a local Redis instance
+- MongoDB Atlas connection strings
+- A Supabase project with Google OAuth enabled
+- API keys for Groq (and optionally Google Gemini / Tavily)
+
+### 1. Start Redis
+
+```bash
+cd backend
+docker compose up -d
+```
+
+### 2. Configure environment files
+
+Create these files (they are gitignored):
+
+**`backend/gateway/.env`**
+
+```env
+PORT=8000
+AUTH_SERVICE=http://localhost:8001
+CHAT_SERVICE=http://localhost:8002
+AGENT_SERVICE=http://localhost:8003
+FRONTEND_URL=http://localhost:5173
+REDIS_URL=redis://localhost:6379
+```
+
+**`backend/services/auth/.env`**
+
+```env
+PORT=8001
+MONGODB_URL=<auth-mongodb-uri>
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
+REDIS_URL=redis://localhost:6379
+```
+
+**`backend/services/chat/.env`**
+
+```env
+PORT=8002
+MONGODB_URL=<chat-mongodb-uri>
+REDIS_URL=redis://localhost:6379
+```
+
+**`backend/services/agent/.env`**
+
+```env
+PORT=8003
+MONGODB_URL=<agent-mongodb-uri>
+CHAT_SERVICE=http://localhost:8002
+REDIS_URL=redis://localhost:6379
+GROQ_API_KEY=<groq-api-key>
+GOOGLE_API_KEY=<google-api-key>
+GEMINI_MODEL=gemini-3.8-flash
+# Optional
+TAVILY_API_KEY=<tavily-api-key>
+```
+
+**`frontend/.env`**
+
+```env
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=<supabase-publishable-key>
+```
+
+### 3. Install dependencies
+
+```bash
+cd backend/gateway && npm install
+cd ../services/auth && npm install
+cd ../chat && npm install
+cd ../agent && npm install
+cd ../../../frontend && npm install
+```
+
+### 4. Run everything
+
+```bash
+# terminal 1
+cd backend/gateway && npm run dev
+
+# terminal 2
+cd backend/services/auth && npm run dev
+
+# terminal 3
+cd backend/services/chat && npm run dev
+
+# terminal 4
+cd backend/services/agent && npm run dev
+
+# terminal 5
+cd frontend && npm run dev
+```
+
+Open <http://localhost:5173>.
+
+> Google OAuth redirects back to `window.location.origin`, so add `http://localhost:5173` to your Supabase project's redirect URLs.
+
+---
+
+## API overview
+
+### Gateway
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/` | Health check |
+| GET | `/me` | Current session user |
+| ALL | `/auth/*` | Public auth proxy |
+| ALL | `/chat/*` | Authenticated chat proxy |
+| ALL | `/agent/*` | Authenticated agent proxy (SSE) |
+
+### Auth
+
+| Method | Route | Description |
+|---|---|---|
+| POST | `/auth/login` | Verify Supabase token, create session |
+| POST | `/auth/logout` | Delete session and clear cookie |
+
+### Chat
+
+| Method | Route | Description |
+|---|---|---|
+| POST | `/chat/conversation` | Create conversation |
+| GET | `/chat/getconversation` | List conversations |
+| GET | `/chat/conversation/:id` | Get one conversation |
+| PUT | `/chat/conversation` | Rename conversation |
+| POST | `/chat/savemessage` | Save a message |
+| GET | `/chat/message` | Get messages (paginated) |
+| DELETE | `/chat/message/:id` | Delete a message |
+| DELETE | `/chat/message` | Clear a conversation |
+
+### Agent
+
+| Method | Route | Description |
+|---|---|---|
+| POST | `/agent` | One-shot answer |
+| POST | `/agent/stream` | SSE stream: `meta`, `token`, `done`, `error` |
+| GET/POST | `/agent/memories` | List / create memories |
+| PUT/DELETE | `/agent/memories/:id` | Update / delete a memory |
+| DELETE | `/agent/memories` | Delete all memories |
+| GET | `/agent/memory/metadata` | Conversation memory metadata |
+| DELETE | `/agent/memory/conversation/:id` | Clear derived memory |
+
+---
+
+## Memory system
+
+- **Short-term history** — Redis list per user + conversation (60 messages, 7-day TTL)
+- **Rolling summary** — MongoDB + Redis cache, refreshed every ~16 messages
+- **Long-term memories** — MongoDB with `preference | project | stack | goal | workflow | fact` types, importance scoring, TTL and deduplication
+- **Extraction** — intent-based or every N user turns; sensitive credentials are rejected
+- **Degradation** — Redis failures fall back to MongoDB / Chat service instead of failing requests
+
+---
+
+## Tests
+
+The agent service has a `node:test` suite:
+
+```bash
+cd backend/services/agent
+npm test
+```
+
+Covers routing, prompt building, history, memory CRUD/retrieval, summaries and extraction.
+
+---
+
+## Notes
+
+- `.env` files, `node_modules` and build output are gitignored — never commit secrets.
+- The `vision`, `pdf` and `ppt` agents are placeholders and currently fall back to `chat`.
+- The model selector in the UI is presentational; the backend chooses models per agent.

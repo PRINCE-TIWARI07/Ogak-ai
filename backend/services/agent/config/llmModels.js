@@ -12,7 +12,7 @@ const groq = new ChatGroq({
 
 
 const gemini = new ChatGoogleGenerativeAI({
-    model: "gemini-2.5-pro",
+    model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
     temperature: 0,
     maxRetries: 2,
     
@@ -27,8 +27,11 @@ export const getModel = async(agent)=>{
 
         case "search":
             return groq;
+        // Gemini's streaming endpoint has been unreliable (503 high demand /
+        // stalls before the first token), which left coding replies hanging.
+        // Use the fast, streaming-capable Groq model instead.
         case "coding":
-            return gemini;
+            return groq;
 
         case "pdf":
             return groq;
@@ -39,6 +42,6 @@ export const getModel = async(agent)=>{
         case "vision":
             return gemini;
             default:
-                return
+                return groq
     }
 }
