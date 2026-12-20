@@ -1,5 +1,7 @@
 # OgakAI
 
+**[Live Website → https://ogak-ai.vercel.app](https://ogak-ai.vercel.app)**
+
 A full-stack, ChatGPT-style AI assistant with Google sign-in, streaming multi-agent answers, persistent conversations and long-term user memory.
 
 - **Frontend:** React 19 + Vite + Redux Toolkit + Tailwind CSS
