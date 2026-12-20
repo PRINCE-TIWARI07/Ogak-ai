@@ -8,10 +8,21 @@ import {
 
 const TIMEOUT_MS = Number(process.env.CHAT_SERVICE_TIMEOUT_MS || 15000);
 
+// On Vercel the chat URL is injected by a service binding (CHAT_SERVICE_URL).
+// Locally it comes from .env (CHAT_SERVICE).
+const chatServiceUrl =
+  process.env.CHAT_SERVICE_URL || process.env.CHAT_SERVICE;
+
+if (!chatServiceUrl) {
+  throw new Error(
+    "Missing CHAT_SERVICE_URL (Vercel binding) or CHAT_SERVICE (local .env)"
+  );
+}
+
 // The agent service is the only thing that writes messages, so every call
 // forwards the authenticated userId. The Chat Service re-checks ownership.
 const client = axios.create({
-  baseURL: process.env.CHAT_SERVICE,
+  baseURL: chatServiceUrl,
   timeout: TIMEOUT_MS,
   headers: { "Content-Type": "application/json" },
 });

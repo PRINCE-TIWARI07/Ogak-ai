@@ -9,6 +9,7 @@ import * as chatClient from "../lib/chatClient.js";
 import { requireObjectId, requireUserId } from "../memory/validation.js";
 import { historyService, memoryService, summaryService } from "../memory/index.js";
 import { maybeExtractMemories } from "../memory/extractor.js";
+import { scheduleBackground } from "../lib/background.js";
 import { HISTORY_MAX_MESSAGES } from "../../../shared/memory/keys.js";
 
 const MAX_PROMPT_CHARS = 32_000;
@@ -226,25 +227,29 @@ export async function runAgentPipeline({
     { role: "assistant", content },
   ];
 
-  void safe(
-    () =>
-      summaryService.maybeSummarize(
-        userId,
-        conversationId,
-        summaryMessages,
-        summary
-      ),
-    null,
-    "summarize"
-  );
+  const background = Promise.allSettled([
+    safe(
+      () =>
+        summaryService.maybeSummarize(
+          userId,
+          conversationId,
+          summaryMessages,
+          summary
+        ),
+      null,
+      "summarize"
+    ),
+    maybeExtractMemories({
+      userId,
+      conversationId,
+      message: prompt,
+      recentMessages: summaryMessages,
+      memoryService,
+    }),
+  ]);
 
-  void maybeExtractMemories({
-    userId,
-    conversationId,
-    message: prompt,
-    recentMessages: summaryMessages,
-    memoryService,
-  });
+  // Keep the serverless function alive until summary/extraction finish.
+  scheduleBackground(background);
 
   return {
     agent,

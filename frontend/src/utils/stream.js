@@ -24,7 +24,9 @@ export async function streamSse({ path, body, signal, onEvent }) {
     headers.Authorization = `Bearer ${session.access_token}`;
   }
 
-  const response = await fetch(`${api.defaults.baseURL}${path}`, {
+  const baseUrl = (api.defaults.baseURL || "").replace(/\/+$/, "");
+
+  const response = await fetch(`${baseUrl}${path}`, {
     method: "POST",
     headers,
     credentials: "include",

@@ -2,14 +2,24 @@
 import axios from "axios";
 import { supabase } from "./supabase.js";
 
-// Keep the API on the same hostname the app was opened with. If the app is
-// opened on http://127.0.0.1:5173 but the API is hard-coded to localhost, the
-// session cookie is treated as cross-site and is never sent back (login loops,
-// 401s, and CORS 500s).
+// Local development runs the gateway on port 8000. On a deployed host the
+// gateway is served from the same origin (Vercel Services or the Docker
+// reverse proxy), so API calls stay relative and the session cookie remains
+// first-party. VITE_API_URL overrides this when the API lives elsewhere.
+const isLocalHostname = (hostname) =>
+  hostname === "localhost" ||
+  hostname === "127.0.0.1" ||
+  hostname === "::1" ||
+  /^10\./.test(hostname) ||
+  /^192\.168\./.test(hostname) ||
+  /^172\.(1[6-9]|2\d|3[01])\./.test(hostname);
+
 const apiBaseUrl =
-  import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_API_URL ??
   (typeof window !== "undefined"
-    ? `${window.location.protocol}//${window.location.hostname}:8000`
+    ? isLocalHostname(window.location.hostname)
+      ? `${window.location.protocol}//${window.location.hostname}:8000`
+      : ""
     : "http://localhost:8000");
 
 const api = axios.create({

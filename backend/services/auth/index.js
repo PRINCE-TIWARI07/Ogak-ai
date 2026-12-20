@@ -86,14 +86,16 @@ app.use((error, req, res, next) => {
 
 async function startServer() {
   try {
-    await connectDB();
-
     const HOST =
       process.env.HOST || (isProduction ? "0.0.0.0" : "127.0.0.1");
 
+    // Start listening synchronously so Vercel's Express preset can capture the
+    // app handler. Mongoose buffers queries until the connection completes.
     app.listen(PORT, HOST, () => {
       console.log(`Auth Service running on http://${HOST}:${PORT}`);
     });
+
+    await connectDB();
   } catch (error) {
     console.error("Failed to start Auth Service:", error);
     process.exit(1);

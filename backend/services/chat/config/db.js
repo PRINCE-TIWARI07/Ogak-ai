@@ -2,7 +2,15 @@ import mongoose from "mongoose";
 
 const connectDb = async () => {
   try {
-    await mongoose.connect(process.env.MONGODB_URL);
+    // Vercel deployment can give each service its own database URL. Local
+    // development keeps using the single MONGODB_URL from .env.
+    const uri = process.env.CHAT_MONGODB_URL || process.env.MONGODB_URL;
+
+    if (!uri) {
+      throw new Error("CHAT_MONGODB_URL (or MONGODB_URL) is not configured");
+    }
+
+    await mongoose.connect(uri);
     console.log("db connected");
   } catch (error) {
     console.error(`db error: ${error.message}`);

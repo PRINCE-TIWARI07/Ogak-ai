@@ -202,7 +202,57 @@ The repo ships with production entry points and container builds.
 
    Frontend: `http://<host>:8080` · Gateway: `http://<host>:8000`
 
-### Option B — Managed platforms (Render / Railway / Fly.io + Vercel)
+### Option B — Vercel (one project, all services)
+
+The root `vercel.json` deploys the frontend, gateway, auth, chat and agent as
+[Vercel Services](https://vercel.com/docs/services) in a single project:
+
+- Public rewrites send `/auth/*`, `/chat/*`, `/agent/*` and `/me` to the
+  `gateway` service; every other path goes to the `frontend` Vite app.
+- Auth, chat and agent are private services reached through service bindings,
+  which inject `AUTH_SERVICE_URL`, `CHAT_SERVICE_URL` and `AGENT_SERVICE_URL`
+  automatically (the gateway and agent code reads these when present).
+- Because the API is served from the same origin as the frontend, the frontend
+  calls relative URLs on deployed hosts and the session cookie stays
+  first-party. Do **not** set `VITE_API_URL` on Vercel.
+
+Steps:
+
+1. Push the repo to GitHub and import it at
+   [vercel.com/new](https://vercel.com/new) with the repository root as the
+   project root. Vercel reads `vercel.json` and detects the five services.
+2. Add the following environment variables to the Vercel project (Production
+   and Preview as needed):
+
+   | Variable | Used by | Notes |
+   |---|---|---|
+   | `NODE_ENV` | all | `production` (sets `Secure; SameSite=None` cookies) |
+   | `REDIS_URL` | gateway, auth, chat, agent | Managed Redis with TLS (`rediss://...`, e.g. Upstash) |
+   | `FRONTEND_URL` | gateway | Your Vercel URL, e.g. `https://<project>.vercel.app` |
+   | `AUTH_MONGODB_URL` | auth | Auth database URI (`MONGODB_URL` works as fallback) |
+   | `CHAT_MONGODB_URL` | chat | Chat database URI (`MONGODB_URL` works as fallback) |
+   | `AGENT_MONGODB_URL` | agent | Agent database URI (`MONGODB_URL` works as fallback) |
+   | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | auth | Supabase project URL and publishable key |
+   | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` | frontend | Baked in at build time |
+   | `GROQ_API_KEY`, `GOOGLE_API_KEY`, `GEMINI_MODEL` | agent | LLM providers |
+   | `TAVILY_API_KEY` | agent | Optional web search |
+
+   Do not set `AUTH_SERVICE`, `CHAT_SERVICE`, `AGENT_SERVICE` or `CHAT_SERVICE`
+   for Vercel — the service bindings provide the private `*_URL` values.
+3. In Supabase, add `https://<project>.vercel.app` (and any custom domain) to
+   **Authentication → URL Configuration → Redirect URLs**.
+4. In MongoDB Atlas, allow connections from Vercel (e.g. `0.0.0.0/0` for a
+   quick start, or restrict to your deployment egress).
+5. Deploy. Agent routes run as Vercel Functions with a 300s max duration, and
+   post-response summary/memory work is kept alive with `waitUntil`.
+
+Local verification without a Vercel login:
+
+```bash
+npx vercel@latest dev --local
+```
+
+### Option C — Managed platforms (Render / Railway / Fly.io + Vercel)
 
 Deploy the four backend services as separate Node web services, then the
 frontend as a static site.
@@ -229,13 +279,17 @@ Checklist:
   Configuration → Redirect URLs*
 - **Frontend env:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and
   `VITE_API_URL` pointing at the deployed gateway. Vite bakes env values at
-  build time, so rebuild after changing them.
+  build time, so rebuild after changing them. (For the single-project Vercel
+  Services option above, leave `VITE_API_URL` unset so the app uses
+  same-origin `/auth`, `/chat`, `/agent` and `/me` routes.)
 - **Cookies across domains:** the auth service already sets
   `SameSite=None; Secure` when `NODE_ENV=production`, and the gateway only
   allows the exact `FRONTEND_URL` origin. HTTPS is required.
 
-`frontend/vercel.json` provides the SPA rewrite for Vercel; the Docker image
-uses nginx with the same fallback and a `/healthz` endpoint.
+`frontend/vercel.json` provides the SPA rewrite for deploying only the frontend
+as a standalone Vercel project; the root `vercel.json` is used for the
+single-project Services deployment. The Docker image uses nginx with the same
+fallback and a `/healthz` endpoint.
 
 ### Health checks
 

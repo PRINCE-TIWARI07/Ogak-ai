@@ -12,6 +12,23 @@ import { proxyWithHeader } from "./utils/proxyWithHeader.js";
 const port = process.env.PORT || 8000;
 const app = express();
 
+// On Vercel the service URLs are injected by service bindings (…_URL). Locally
+// they come from .env (AUTH_SERVICE, CHAT_SERVICE, AGENT_SERVICE).
+const authServiceUrl =
+  process.env.AUTH_SERVICE_URL || process.env.AUTH_SERVICE;
+const chatServiceUrl =
+  process.env.CHAT_SERVICE_URL || process.env.CHAT_SERVICE;
+const agentServiceUrl =
+  process.env.AGENT_SERVICE_URL || process.env.AGENT_SERVICE;
+
+if (!authServiceUrl || !chatServiceUrl || !agentServiceUrl) {
+  throw new Error(
+    "Missing service URLs. Set AUTH_SERVICE, CHAT_SERVICE and AGENT_SERVICE " +
+      "(locally) or use Vercel service bindings (AUTH_SERVICE_URL, " +
+      "CHAT_SERVICE_URL, AGENT_SERVICE_URL)."
+  );
+}
+
 const isProduction = process.env.NODE_ENV === "production";
 
 const normalizeOrigin = (origin) => origin.trim().replace(/\/+$/, "");
@@ -64,7 +81,7 @@ app.use(express.json({ limit: "1mb" }));
 // 3. Public Auth routes
 app.use(
   "/auth",
-  proxy(process.env.AUTH_SERVICE, {
+  proxy(authServiceUrl, {
     proxyReqPathResolver: (req) => `/auth${req.url}`,
     proxyErrorHandler: (error, res) => {
       console.error("Auth proxy error:", error.message);
@@ -81,7 +98,7 @@ app.use(
 app.use(
   "/chat",
   protect,
-  proxyWithHeader(process.env.CHAT_SERVICE, "/chat")
+  proxyWithHeader(chatServiceUrl, "/chat")
 )
 
 // Agent Service — stream responses so SSE tokens reach the browser as they
@@ -89,7 +106,7 @@ app.use(
 app.use(
   "/agent",
   protect,
-  proxyWithHeader(process.env.AGENT_SERVICE, "/agent", { stream: true })
+  proxyWithHeader(agentServiceUrl, "/agent", { stream: true })
 );
 
 // 4. Protected current user route

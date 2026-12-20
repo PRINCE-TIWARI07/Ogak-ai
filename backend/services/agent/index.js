@@ -91,10 +91,10 @@ app.use((error, req, res, next) => {
 
 async function startServer() {
   try {
-    await connectDb();
-
     const host = process.env.HOST || (isProduction ? "0.0.0.0" : "127.0.0.1");
 
+    // Start listening synchronously so Vercel's Express preset can capture the
+    // app handler. Mongoose buffers queries until the connection completes.
     const server = app.listen(port, host, () => {
       console.log(`Agent Service running on http://${host}:${port}`);
     });
@@ -116,6 +116,8 @@ async function startServer() {
 
     process.once("SIGINT", () => shutdown("SIGINT"));
     process.once("SIGTERM", () => shutdown("SIGTERM"));
+
+    await connectDb();
   } catch (error) {
     console.error("Failed to start Agent Service:", error);
     process.exit(1);
