@@ -1,0 +1,97 @@
+# Production-style stack for a single host / VPS.
+#
+#   1. Copy every *.env.example to *.env and fill in real values.
+#   2. Set VITE_API_URL to the public URL of the gateway (e.g. https://api.example.com).
+#   3. docker compose -f docker-compose.prod.yml up -d --build
+#
+# Redis is included. MongoDB Atlas, Supabase and the LLM providers stay external.
+name: ogakai
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+
+  auth:
+    build:
+      context: ./backend
+      args:
+        SERVICE: services/auth
+    env_file:
+      - ./backend/services/auth/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+    restart: unless-stopped
+    depends_on:
+      - redis
+
+  chat:
+    build:
+      context: ./backend
+      args:
+        SERVICE: services/chat
+    env_file:
+      - ./backend/services/chat/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+    restart: unless-stopped
+    depends_on:
+      - redis
+
+  agent:
+    build:
+      context: ./backend
+      args:
+        SERVICE: services/agent
+    env_file:
+      - ./backend/services/agent/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      CHAT_SERVICE: http://chat:8002
+    restart: unless-stopped
+    depends_on:
+      - redis
+      - chat
+
+  gateway:
+    build:
+      context: ./backend
+      args:
+        SERVICE: gateway
+    env_file:
+      - ./backend/gateway/.env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      AUTH_SERVICE: http://auth:8001
+      CHAT_SERVICE: http://chat:8002
+      AGENT_SERVICE: http://agent:8003
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    depends_on:
+      - auth
+      - chat
+      - agent
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY}
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+    depends_on:
+      - gateway
+
+volumes:
+  redis-data:

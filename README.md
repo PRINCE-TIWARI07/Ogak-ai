@@ -172,6 +172,78 @@ Open <http://localhost:5173>.
 
 ---
 
+## Deployment
+
+The repo ships with production entry points and container builds.
+
+### Option A — Docker Compose (single host / VPS)
+
+1. Create the real env files from the templates:
+
+   ```bash
+   cp backend/gateway/.env.example backend/gateway/.env
+   cp backend/services/auth/.env.example backend/services/auth/.env
+   cp backend/services/chat/.env.example backend/services/chat/.env
+   cp backend/services/agent/.env.example backend/services/agent/.env
+   cp frontend/.env.example frontend/.env
+   ```
+
+2. Fill in MongoDB, Supabase, Redis and LLM credentials. Set `NODE_ENV=production`,
+   and point `FRONTEND_URL` at the public frontend URL.
+
+3. Build and start:
+
+   ```bash
+   VITE_API_URL=https://api.your-domain.com \
+   VITE_SUPABASE_URL=https://<ref>.supabase.co \
+   VITE_SUPABASE_PUBLISHABLE_KEY=<key> \
+   docker compose -f docker-compose.prod.yml up -d --build
+   ```
+
+   Frontend: `http://<host>:8080` · Gateway: `http://<host>:8000`
+
+### Option B — Managed platforms (Render / Railway / Fly.io + Vercel)
+
+Deploy the four backend services as separate Node web services, then the
+frontend as a static site.
+
+| Service | Root directory | Build | Start |
+|---|---|---|---|
+| Gateway | `backend/gateway` | `npm install` | `npm start` |
+| Auth | `backend/services/auth` | `npm install` | `npm start` |
+| Chat | `backend/services/chat` | `npm install` | `npm start` |
+| Agent | `backend/services/agent` | `npm install` | `npm start` |
+| Frontend | `frontend` | `npm run build` | static `dist/` |
+
+Checklist:
+
+- **Runtime:** Node 20+
+- **Gateway env:** `AUTH_SERVICE`, `CHAT_SERVICE`, `AGENT_SERVICE` = public URLs
+  of the deployed services; `FRONTEND_URL` = deployed frontend origin;
+  `REDIS_URL`; `NODE_ENV=production`
+- **Auth/Chat/Agent env:** each service's own `MONGODB_URL`, `REDIS_URL`,
+  `FRONTEND_URL` (CORS), plus the provider keys for the agent
+- **Redis:** use a managed instance (e.g. Upstash) with `rediss://` for TLS
+- **MongoDB Atlas:** allow your platform's outbound IPs (or `0.0.0.0/0`)
+- **Supabase:** add the deployed frontend URL to *Authentication → URL
+  Configuration → Redirect URLs*
+- **Frontend env:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and
+  `VITE_API_URL` pointing at the deployed gateway. Vite bakes env values at
+  build time, so rebuild after changing them.
+- **Cookies across domains:** the auth service already sets
+  `SameSite=None; Secure` when `NODE_ENV=production`, and the gateway only
+  allows the exact `FRONTEND_URL` origin. HTTPS is required.
+
+`frontend/vercel.json` provides the SPA rewrite for Vercel; the Docker image
+uses nginx with the same fallback and a `/healthz` endpoint.
+
+### Health checks
+
+Every backend service answers `GET /` with JSON; use that as the platform
+health-check path.
+
+---
+
 ## API overview
 
 ### Gateway
