@@ -1,4 +1,4 @@
-import redis from "../../../shared/redis/redis.js";
+import redis from "../config/redis.js";
 import Memory from "../models/memory.model.js";
 import ConversationSummary from "../models/conversationSummary.model.js";
 import { createHistoryService } from "./history.service.js";

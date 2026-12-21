@@ -6,7 +6,6 @@ import cookieParser from "cookie-parser";
 
 import authRouter from "./routes/auth.route.js";
 import connectDB from "./config/db.js";
-import "../../shared/redis/redis.js";
 
 const app = express();
 const PORT = process.env.PORT || 5001;

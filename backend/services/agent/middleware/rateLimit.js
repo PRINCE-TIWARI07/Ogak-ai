@@ -1,4 +1,4 @@
-import redis from "../../../shared/redis/redis.js";
+import redis from "../config/redis.js";
 import { memoryKeys } from "../../../shared/memory/keys.js";
 
 const toInt = (value, fallback) => {

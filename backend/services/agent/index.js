@@ -7,7 +7,7 @@ import mongoose from "mongoose";
 
 import connectDb from "./config/db.js";
 import agentRouter from "./routes/agent.routes.js";
-import redis from "../../shared/redis/redis.js";
+import redis from "./config/redis.js";
 
 const app = express();
 const port = process.env.PORT || 8003;

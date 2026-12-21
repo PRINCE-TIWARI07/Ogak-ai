@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import supabase from "../config/supabase.js";
 import User from "../models/usermodel.js";
-import redis from "../../../shared/redis/redis.js";
+import redis from "../config/redis.js";
 
 const isProduction = process.env.NODE_ENV === "production";
 
